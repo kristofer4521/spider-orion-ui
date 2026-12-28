@@ -3,495 +3,227 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Spider Orion UI</title>
+  <title>Spider Orion</title>
   <style>
+    * {
+      box-sizing: border-box;
+    }
+
     body {
       margin: 0;
-      background: #000;
-      color: #00ffcc;
-      font-family: monospace;
-      overflow: hidden;
-      height: 100vh;
-      width: 100vw;
+      min-height: 100vh;
+      background: #090c14;
+      color: #f3f4f6;
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
     }
 
-    #bg-animacao {
+    #orion-link-panel {
       position: fixed;
-      inset: 0;
-      width: 100vw;
-      height: 100vh;
-      object-fit: cover;
-      image-rendering: pixelated;
-      z-index: 1;
+      bottom: 16px;
+      left: 16px;
+      right: 16px;
+      background: rgba(15, 18, 28, 0.94);
+      color: #f3f4f6;
+      padding: 14px;
+      border-radius: 14px;
+      z-index: 9999;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      backdrop-filter: blur(8px);
     }
 
-    #aviso-mic {
-      position: fixed;
-      bottom: 12px;
-      left: 50%;
-      transform: translateX(-50%);
-      z-index: 3;
-      background: rgba(0, 0, 0, 0.75);
-      border: 1px solid #00ffcc;
-      padding: 6px 12px;
-      font-size: 12px;
-      border-radius: 6px;
-      pointer-events: none;
-      white-space: nowrap;
-    }
-
-    #telemetria {
-      display: none;
-      position: relative;
-      z-index: 2;
-      padding: 14px 16px;
-      box-sizing: border-box;
-      height: 100vh;
-      width: 100vw;
-      background: #000;
-      overflow-y: auto;
-    }
-
-    h1 {
-      font-size: 17px;
-      margin: 0 0 10px 0;
-      border-bottom: 1px solid #00ffcc;
-      padding-bottom: 6px;
-    }
-
-    .linha {
-      margin: 5px 0;
+    .orion-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 8px;
       font-size: 13px;
     }
 
-    .valor {
+    .orion-voice-toggle {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      cursor: pointer;
+    }
+
+    #orion-log {
+      max-height: 140px;
+      overflow-y: auto;
+      font-size: 13px;
+      line-height: 1.45;
+      margin-bottom: 10px;
+    }
+
+    .orion-log-line {
+      margin-bottom: 6px;
+    }
+
+    .orion-controls {
+      display: flex;
+      gap: 8px;
+    }
+
+    #orion-mic-btn {
+      padding: 10px 12px;
+      border-radius: 10px;
+      border: none;
+      background: #e11d48;
+      color: #fff;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    #orion-input {
+      flex: 1;
+      min-width: 0;
+      padding: 10px;
+      border-radius: 10px;
+      border: 1px solid #374151;
+      background: #111827;
       color: #fff;
     }
 
-    .secao {
-      margin-top: 12px;
-      padding-top: 10px;
-      border-top: 1px dashed rgba(0, 255, 204, 0.35);
-    }
-
-    .secao-titulo {
-      font-size: 13px;
-      margin-bottom: 8px;
-      color: #00ffcc;
-    }
-
-    /* Círculo de inclinação */
-    .circulo-wrap {
-      display: flex;
-      justify-content: center;
-      margin: 8px 0 10px 0;
-    }
-
-    #circulo-inclinacao {
-      width: 130px;
-      height: 130px;
-      border-radius: 50%;
-      border: 2px solid #00ffcc;
-      position: relative;
-      background: radial-gradient(circle, rgba(0, 255, 204, 0.12) 0%, rgba(0, 0, 0, 0.9) 75%);
-    }
-
-    #circulo-inclinacao::before,
-    #circulo-inclinacao::after {
-      content: "";
-      position: absolute;
-      background: rgba(0, 255, 204, 0.25);
-    }
-
-    #circulo-inclinacao::before {
-      width: 100%;
-      height: 1px;
-      top: 50%;
-      left: 0;
-    }
-
-    #circulo-inclinacao::after {
-      height: 100%;
-      width: 1px;
-      left: 50%;
-      top: 0;
-    }
-
-    #ponto-inclinacao {
-      width: 14px;
-      height: 14px;
-      border-radius: 50%;
-      background: #fff;
-      border: 2px solid #00ffcc;
-      position: absolute;
-      top: 50%;
-      left: 50%;
-      transform: translate(-50%, -50%);
-      box-shadow: 0 0 8px #00ffcc;
-    }
-
-    /* Barras */
-    .barra-item {
-      margin: 7px 0;
-      font-size: 12px;
-    }
-
-    .barra-topo {
-      display: flex;
-      justify-content: space-between;
-      margin-bottom: 3px;
-    }
-
-    .barra-trilha {
-      width: 100%;
-      height: 10px;
-      background: #111;
-      border: 1px solid #00ffcc;
-      position: relative;
-      overflow: hidden;
-    }
-
-    /* Barra centrada para valores positivos/negativos */
-    .barra-centro {
-      position: absolute;
-      top: 0;
-      bottom: 0;
-      left: 50%;
-      width: 0%;
-      background: #00ffcc;
-      transform: translateX(0%);
-    }
-
-    .barra-fill {
-      height: 100%;
-      width: 0%;
-      background: #00ffcc;
+    #orion-send-btn {
+      padding: 10px 14px;
+      border-radius: 10px;
+      border: none;
+      background: #2563eb;
+      color: #fff;
+      font-weight: 600;
+      cursor: pointer;
     }
   </style>
 </head>
 <body>
-
-  <img id="bg-animacao" src="assets/Idle.gif" alt="Spider Orion Idle" />
-  <div id="aviso-mic">Toque na tela para ativar voz e sensores</div>
-
-  <div id="telemetria">
-    <h1>SPIDER ORION // TELEMETRIA</h1>
-
-    <div class="linha">modo: <span class="valor" id="status-modo">telemetria</span></div>
-    <div class="linha">esp32: <span class="valor" id="status-esp">null (desconectado)</span></div>
-    <div class="linha">bateria_robo: <span class="valor" id="bat-robo">null</span></div>
-    <div class="linha">bateria_celular: <span class="valor" id="bat-celular">lendo...</span></div>
-    <div class="linha">microfone: <span class="valor" id="status-mic">inativo</span></div>
-    <div class="linha">sensores: <span class="valor" id="status-sensores">aguardando toque</span></div>
-    <div class="linha">ultima_fala: <span class="valor" id="ultima-fala">-</span></div>
-    <div class="linha">resolucao_tela: <span class="valor" id="info-tela">-</span></div>
-
-    <div class="secao">
-      <div class="secao-titulo">INCLINACAO (CIRCULO)</div>
-      <div class="circulo-wrap">
-        <div id="circulo-inclinacao">
-          <div id="ponto-inclinacao"></div>
-        </div>
-      </div>
-      <div class="linha">orientacao_deg: <span class="valor" id="dados-orientacao">alpha: null | beta: null | gamma: null</span></div>
+  <div id="orion-link-panel">
+    <div class="orion-header">
+      <strong id="orion-pessoa-badge">Identidade: aguardando fala (pessoa_0)</strong>
+      <label class="orion-voice-toggle">
+        <input type="checkbox" id="orion-voz-ativa" checked />
+        Voz do Orion
+      </label>
     </div>
 
-    <div class="secao">
-      <div class="secao-titulo">ACELEROMETRO (3 BARRAS)</div>
-
-      <div class="barra-item">
-        <div class="barra-topo">
-          <span>ACCEL X</span>
-          <span class="valor" id="val-ax">null</span>
-        </div>
-        <div class="barra-trilha">
-          <div class="barra-centro" id="barra-ax"></div>
-        </div>
-      </div>
-
-      <div class="barra-item">
-        <div class="barra-topo">
-          <span>ACCEL Y</span>
-          <span class="valor" id="val-ay">null</span>
-        </div>
-        <div class="barra-trilha">
-          <div class="barra-centro" id="barra-ay"></div>
-        </div>
-      </div>
-
-      <div class="barra-item">
-        <div class="barra-topo">
-          <span>ACCEL Z</span>
-          <span class="valor" id="val-az">null</span>
-        </div>
-        <div class="barra-trilha">
-          <div class="barra-centro" id="barra-az"></div>
-        </div>
-      </div>
-
-      <div class="linha">accel_sem_gravidade: <span class="valor" id="dados-accel-linear">x: null | y: null | z: null</span></div>
+    <div id="orion-log">
+      <div class="orion-log-line"><em>Spider Orion:</em> Pronto para ouvir você, pessoa_0.</div>
     </div>
 
-    <div class="secao">
-      <div class="secao-titulo">GIROSCOPIO E ROTACAO</div>
-
-      <div class="barra-item">
-        <div class="barra-topo">
-          <span>ROTACAO (GYRO Z / ALPHA)</span>
-          <span class="valor" id="val-rot">null</span>
-        </div>
-        <div class="barra-trilha">
-          <div class="barra-centro" id="barra-rot"></div>
-        </div>
-      </div>
-
-      <div class="barra-item">
-        <div class="barra-topo">
-          <span>INTENSIDADE ROTACAO TOTAL</span>
-          <span class="valor" id="val-rot-mag">null</span>
-        </div>
-        <div class="barra-trilha">
-          <div class="barra-fill" id="barra-rot-mag"></div>
-        </div>
-      </div>
-
-      <div class="linha">gyro_deg_s: <span class="valor" id="dados-gyro">alpha: null | beta: null | gamma: null</span></div>
+    <div class="orion-controls">
+      <button id="orion-mic-btn" type="button">Microfone</button>
+      <input id="orion-input" type="text" placeholder="Fale ou digite aqui..." />
+      <button id="orion-send-btn" type="button">Enviar</button>
     </div>
-
-    <p style="margin-top: 16px; font-size: 11px; color: #888;">
-      Fale "Orion, voltar" ou toque na tela para voltar ao rosto.
-    </p>
   </div>
 
   <script>
-    const imgIdle = document.getElementById("bg-animacao");
-    const painelTelemetria = document.getElementById("telemetria");
-    const avisoMic = document.getElementById("aviso-mic");
+    (() => {
+      const badge = document.getElementById("orion-pessoa-badge");
+      const log = document.getElementById("orion-log");
+      const input = document.getElementById("orion-input");
+      const sendBtn = document.getElementById("orion-send-btn");
+      const micBtn = document.getElementById("orion-mic-btn");
+      const vozCheckbox = document.getElementById("orion-voz-ativa");
 
-    const statusMic = document.getElementById("status-mic");
-    const statusSensores = document.getElementById("status-sensores");
-    const ultimaFala = document.getElementById("ultima-fala");
-    const batCelular = document.getElementById("bat-celular");
-    const infoTela = document.getElementById("info-tela");
+      function adicionarLinha(autor, texto) {
+        const div = document.createElement("div");
+        div.className = "orion-log-line";
 
-    const pontoInclinacao = document.getElementById("ponto-inclinacao");
-    const dadosOrientacao = document.getElementById("dados-orientacao");
-    const dadosAccelLinear = document.getElementById("dados-accel-linear");
-    const dadosGyro = document.getElementById("dados-gyro");
+        const strong = document.createElement("strong");
+        strong.textContent = `${autor}: `;
 
-    const valAx = document.getElementById("val-ax");
-    const valAy = document.getElementById("val-ay");
-    const valAz = document.getElementById("val-az");
-    const barraAx = document.getElementById("barra-ax");
-    const barraAy = document.getElementById("barra-ay");
-    const barraAz = document.getElementById("barra-az");
+        const span = document.createElement("span");
+        span.textContent = texto;
 
-    const valRot = document.getElementById("val-rot");
-    const valRotMag = document.getElementById("val-rot-mag");
-    const barraRot = document.getElementById("barra-rot");
-    const barraRotMag = document.getElementById("barra-rot-mag");
-
-    let emTelemetria = false;
-    let micAtivo = false;
-    let sensoresAtivos = false;
-    let recognition = null;
-
-    function fmt(num, casas = 2) {
-      if (num === null || num === undefined || Number.isNaN(num)) return "null";
-      return Number(num).toFixed(casas);
-    }
-
-    function atualizarBarraCentral(el, valor, maxAbs) {
-      if (valor === null || valor === undefined || Number.isNaN(valor)) {
-        el.style.left = "50%";
-        el.style.width = "0%";
-        return;
+        div.appendChild(strong);
+        div.appendChild(span);
+        log.appendChild(div);
+        log.scrollTop = log.scrollHeight;
       }
-      const clamped = Math.max(-maxAbs, Math.min(maxAbs, valor));
-      const pct = (Math.abs(clamped) / maxAbs) * 50;
-      if (clamped >= 0) {
-        el.style.left = "50%";
-        el.style.width = `${pct}%`;
-      } else {
-        el.style.left = `${50 - pct}%`;
-        el.style.width = `${pct}%`;
+
+      function falarTexto(texto) {
+        if (!vozCheckbox.checked || !("speechSynthesis" in window)) return;
+        window.speechSynthesis.cancel();
+        const fala = new SpeechSynthesisUtterance(texto);
+        fala.lang = "pt-BR";
+        fala.rate = 0.98;
+        fala.pitch = 0.88;
+        window.speechSynthesis.speak(fala);
       }
-    }
 
-    function atualizarCirculoInclinacao(x, y) {
-      const raioMaximoPx = 52; // metade do círculo (65px) menos margem do ponto
-      const maxAccel = 9.8;
-      const nx = x === null || x === undefined ? 0 : Math.max(-1, Math.min(1, x / maxAccel));
-      const ny = y === null || y === undefined ? 0 : Math.max(-1, Math.min(1, y / maxAccel));
-
-      // No celular, inclinar para a direita dá X positivo; inclinar para cima/baixo varia Y
-      const dx = nx * raioMaximoPx;
-      const dy = -ny * raioMaximoPx;
-      pontoInclinacao.style.transform = `translate(calc(-50% + ${dx.toFixed(1)}px), calc(-50% + ${dy.toFixed(1)}px))`;
-    }
-
-    function atualizarTela() {
-      infoTela.textContent = `${window.innerWidth}x${window.innerHeight}`;
-    }
-    atualizarTela();
-    window.addEventListener("resize", atualizarTela);
-
-    if (navigator.getBattery) {
-      navigator.getBattery().then((battery) => {
-        function atualizarBateria() {
-          const pct = Math.round(battery.level * 100);
-          const carg = battery.charging ? "carregando" : "descarga";
-          batCelular.textContent = `${pct}% (${carg})`;
-        }
-        atualizarBateria();
-        battery.addEventListener("levelchange", atualizarBateria);
-        battery.addEventListener("chargingchange", atualizarBateria);
-      });
-    } else {
-      batCelular.textContent = "null";
-    }
-
-    function ativarTelemetria(ativar) {
-      emTelemetria = ativar;
-      if (ativar) {
-        imgIdle.style.display = "none";
-        painelTelemetria.style.display = "block";
-        avisoMic.style.display = "none";
-      } else {
-        imgIdle.style.display = "block";
-        painelTelemetria.style.display = "none";
+      function atualizarBadge(pessoa) {
+        if (!pessoa) return;
+        badge.textContent = `ID: ${pessoa.id} | falas: ${pessoa.total_interacoes}`;
       }
-    }
 
-    function lidarComMotion(event) {
-      sensoresAtivos = true;
-      statusSensores.textContent = "ativo";
+      async function enviarMensagem(texto) {
+        const limpo = (texto || "").trim();
+        if (!limpo) return;
+        adicionarLinha("pessoa_0", limpo);
+        input.value = "";
 
-      const g = event.accelerationIncludingGravity || {};
-      const lin = event.acceleration || {};
-      const rot = event.rotationRate || {};
-
-      const ax = g.x ?? null;
-      const ay = g.y ?? null;
-      const az = g.z ?? null;
-
-      valAx.textContent = `${fmt(ax)} m/s²`;
-      valAy.textContent = `${fmt(ay)} m/s²`;
-      valAz.textContent = `${fmt(az)} m/s²`;
-
-      atualizarBarraCentral(barraAx, ax, 15);
-      atualizarBarraCentral(barraAy, ay, 15);
-      atualizarBarraCentral(barraAz, az, 15);
-      atualizarCirculoInclinacao(ax, ay);
-
-      dadosAccelLinear.textContent = `x: ${fmt(lin.x)} | y: ${fmt(lin.y)} | z: ${fmt(lin.z)}`;
-
-      const rAlpha = rot.alpha ?? null;
-      const rBeta = rot.beta ?? null;
-      const rGamma = rot.gamma ?? null;
-
-      dadosGyro.textContent = `alpha: ${fmt(rAlpha, 1)} | beta: ${fmt(rBeta, 1)} | gamma: ${fmt(rGamma, 1)}`;
-      valRot.textContent = `${fmt(rAlpha, 1)} °/s`;
-      atualizarBarraCentral(barraRot, rAlpha, 180);
-
-      if (rAlpha !== null || rBeta !== null || rGamma !== null) {
-        const mag = Math.hypot(rAlpha || 0, rBeta || 0, rGamma || 0);
-        valRotMag.textContent = `${fmt(mag, 1)} °/s`;
-        const pctMag = Math.max(0, Math.min(100, (mag / 240) * 100));
-        barraRotMag.style.width = `${pctMag}%`;
-      } else {
-        valRotMag.textContent = "null";
-        barraRotMag.style.width = "0%";
-      }
-    }
-
-    function lidarComOrientacao(event) {
-      sensoresAtivos = true;
-      statusSensores.textContent = "ativo";
-      dadosOrientacao.textContent =
-        `alpha: ${fmt(event.alpha, 1)} | beta: ${fmt(event.beta, 1)} | gamma: ${fmt(event.gamma, 1)}`;
-    }
-
-    async function iniciarSensores() {
-      try {
-        if (typeof DeviceMotionEvent !== "undefined" && typeof DeviceMotionEvent.requestPermission === "function") {
-          const resMotion = await DeviceMotionEvent.requestPermission();
-          if (resMotion !== "granted") {
-            statusSensores.textContent = "permissao negada";
+        try {
+          const res = await fetch("/api/chat", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ mensagem: limpo })
+          });
+          const data = await res.json();
+          if (!data.ok) {
+            adicionarLinha("Erro", data.erro || "Falha ao responder.");
             return;
           }
+          atualizarBadge(data.pessoa_0);
+          adicionarLinha("Spider Orion", data.resposta);
+          falarTexto(data.resposta);
+        } catch (err) {
+          adicionarLinha("Erro", "Não foi possível falar com o servidor.");
         }
-        if (typeof DeviceOrientationEvent !== "undefined" && typeof DeviceOrientationEvent.requestPermission === "function") {
-          await DeviceOrientationEvent.requestPermission().catch(() => {});
-        }
-        window.addEventListener("devicemotion", lidarComMotion, { passive: true });
-        window.addEventListener("deviceorientation", lidarComOrientacao, { passive: true });
-        if (!sensoresAtivos) {
-          statusSensores.textContent = "aguardando leitura...";
-        }
-      } catch (e) {
-        statusSensores.textContent = "nao suportado";
       }
-    }
 
-    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+      sendBtn.addEventListener("click", () => enviarMensagem(input.value));
+      input.addEventListener("keydown", (e) => {
+        if (e.key === "Enter") enviarMensagem(input.value);
+      });
 
-    function iniciarMicrofone() {
-      if (!SpeechRecognition) {
-        statusMic.textContent = "nao suportado";
-        return;
+      const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+      if (SpeechRec && micBtn) {
+        const rec = new SpeechRec();
+        rec.lang = "pt-BR";
+        rec.interimResults = false;
+
+        micBtn.addEventListener("click", () => {
+          try {
+            rec.start();
+            micBtn.textContent = "Ouvindo...";
+          } catch (_) {}
+        });
+
+        rec.onresult = (event) => {
+          const transcricao = event.results[0][0].transcript;
+          micBtn.textContent = "Microfone";
+          enviarMensagem(transcricao);
+        };
+
+        rec.onerror = () => {
+          micBtn.textContent = "Microfone";
+        };
+
+        rec.onend = () => {
+          micBtn.textContent = "Microfone";
+        };
+      } else if (micBtn) {
+        micBtn.textContent = "Sem mic";
+        micBtn.disabled = true;
       }
-      if (micAtivo) return;
 
-      recognition = new SpeechRecognition();
-      recognition.lang = "pt-BR";
-      recognition.continuous = true;
-      recognition.interimResults = false;
-
-      recognition.onstart = () => {
-        micAtivo = true;
-        statusMic.textContent = "ativo (ouvindo)";
-        avisoMic.style.display = "none";
-      };
-
-      recognition.onresult = (event) => {
-        const ultimo = event.results[event.results.length - 1];
-        const texto = ultimo[0].transcript.trim().toLowerCase();
-        ultimaFala.textContent = texto;
-
-        if (texto.includes("telemetria")) {
-          ativarTelemetria(true);
-        } else if (texto.includes("voltar") || texto.includes("rosto") || texto.includes("idle")) {
-          ativarTelemetria(false);
-        }
-      };
-
-      recognition.onerror = (event) => {
-        statusMic.textContent = `erro (${event.error})`;
-      };
-
-      recognition.onend = () => {
-        micAtivo = false;
-        if (document.visibilityState === "visible") {
-          setTimeout(() => {
-            try { recognition.start(); } catch (e) {}
-          }, 300);
-        }
-      };
-
-      try {
-        recognition.start();
-      } catch (e) {}
-    }
-
-    document.addEventListener("click", () => {
-      iniciarSensores();
-      if (!micAtivo) {
-        iniciarMicrofone();
-      } else if (emTelemetria) {
-        ativarTelemetria(false);
-      }
-    });
+      fetch("/api/status")
+        .then((r) => r.json())
+        .then((d) => {
+          if (d.ok) atualizarBadge(d.pessoa_0);
+        })
+        .catch(() => {});
+    })();
   </script>
 </body>
 </html>
