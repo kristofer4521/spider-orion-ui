@@ -5,9 +5,17 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Spider Orion UI</title>
 </head>
-<body>
-  <h1>Spider Orion - Teste 1</h1>
-  <p>Se voce esta vendo isso no celular, a sincronizacao funcionou.
-     E isto só confirma que a sincronização funcionou</p>
+<body style="margin: 0; background: #000; overflow: hidden;">
+  <img
+    id="bg-animacao"
+    src="assets/Idle.gif"
+    alt="Spider Orion Idle"
+    style="position: fixed; inset: 0; width: 100vw; height: 100vh; object-fit: cover; image-rendering: pixelated;"
+  />
+
+  <!-- Futura camada de telemetria -->
+  <div id="telemetria" style="display: none; position: relative; z-index: 2; color: #fff;">
+    <p>Telemetria aqui</p>
+  </div>
 </body>
 </html>
