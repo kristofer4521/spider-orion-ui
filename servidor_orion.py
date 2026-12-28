@@ -1,83 +1,107 @@
-from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 import json
 from pathlib import Path
 import socket
+from urllib.parse import urlparse
+
+from fastapi import FastAPI, Request
+from fastapi.responses import FileResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
+import uvicorn
 
 from cerebro_orion import SpiderOrionCore
-from config_orion import BASE_DIR
+from config_orion import BASE_DIR, HOST, PORT
 
-ORION = SpiderOrionCore()
+app = FastAPI(title="Spider Orion Server")
+
+ASSETS_DIR = BASE_DIR / "assets"
+if ASSETS_DIR.exists():
+    app.mount("/assets", StaticFiles(directory=str(ASSETS_DIR)), name="assets")
+
+core: SpiderOrionCore | None = None
+erro_inicializacao: str | None = None
 
 
-def descobrir_ip_local() -> str:
+def _get_core() -> SpiderOrionCore:
+    global core, erro_inicializacao
+    if core is None:
+        try:
+            core = SpiderOrionCore()
+            erro_inicializacao = None
+        except Exception as exc:
+            erro_inicializacao = str(exc)
+            raise
+    return core
+
+
+def _descobrir_ip_local() -> str:
     try:
-        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
-            sock.connect(("8.8.8.8", 80))
-            return sock.getsockname()[0]
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            s.connect(("8.8.8.8", 80))
+            return s.getsockname()[0]
     except Exception:
         return "127.0.0.1"
 
 
-class OrionHandler(SimpleHTTPRequestHandler):
-    def __init__(self, *args, **kwargs):
-        super().__init__(*args, directory=str(BASE_DIR), **kwargs)
-
-    def _enviar_json(self, status_code: int, payload: dict) -> None:
-        raw = json.dumps(payload, ensure_ascii=False).encode("utf-8")
-        self.send_response(status_code)
-        self.send_header("Content-Type", "application/json; charset=utf-8")
-        self.send_header("Content-Length", str(len(raw)))
-        self.end_headers()
-        self.wfile.write(raw)
-
-    def do_GET(self) -> None:
-        if self.path == "/api/status":
-            pessoa = ORION.memoria["pessoas"]["pessoa_0"]
-            self._enviar_json(200, {"ok": True, "pessoa_0": pessoa})
-            return
-        super().do_GET()
-
-    def do_POST(self) -> None:
-        if self.path != "/api/chat":
-            self._enviar_json(404, {"ok": False, "erro": "Rota não encontrada."})
-            return
-
-        try:
-            tamanho = int(self.headers.get("Content-Length", "0"))
-            corpo = self.rfile.read(tamanho).decode("utf-8")
-            dados = json.loads(corpo or "{}")
-            mensagem = (dados.get("mensagem") or "").strip()
-            if not mensagem:
-                self._enviar_json(400, {"ok": False, "erro": "Envie uma mensagem."})
-                return
-
-            resultado = ORION.conversar(mensagem=mensagem, pessoa_id="pessoa_0")
-            self._enviar_json(
-                200,
-                {
-                    "ok": True,
-                    "resposta": resultado["resposta"],
-                    "pessoa_0": resultado["pessoa"],
-                },
-            )
-        except Exception as exc:
-            self._enviar_json(500, {"ok": False, "erro": str(exc)})
-
-
-def main() -> None:
-    porta = 8000
-    ip_local = descobrir_ip_local()
-    servidor = ThreadingHTTPServer(("0.0.0.0", porta), OrionHandler)
-    print("Spider Orion online!")
-    print(f"No PC:      http://localhost:{porta}")
-    print(f"No celular: http://{ip_local}:{porta}")
+@app.on_event("startup")
+async def on_startup():
+    ip_local = _descobrir_ip_local()
+    print("=" * 56)
+    print("Spider Orion iniciado!")
+    print(f"PC (local): http://localhost:{PORT}")
+    print(f"Rede local: http://{ip_local}:{PORT}")
+    print("=" * 56)
     try:
-        servidor.serve_forever()
-    except KeyboardInterrupt:
-        print("\nServidor encerrado.")
-    finally:
-        servidor.server_close()
+        _get_core()
+    except Exception as exc:
+        print(f"Aviso na inicialização do cérebro: {exc}")
+
+
+@app.get("/")
+async def index():
+    index_path = BASE_DIR / "index.html"
+    return FileResponse(str(index_path), media_type="text/html; charset=utf-8")
+
+
+@app.get("/api/status")
+async def api_status():
+    try:
+        c = _get_core()
+        return {
+            "ok": True,
+            "total_pessoas": len(c.memoria.get("pessoas", {})),
+            "rostos_pasta": c.rostos_name,
+        }
+    except Exception as exc:
+        return JSONResponse(
+            status_code=500,
+            content={"ok": False, "erro": erro_inicializacao or str(exc)},
+        )
+
+
+@app.post("/api/chat")
+async def api_chat(request: Request):
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+
+    mensagem = (body.get("mensagem") or "").strip()
+    foto_base64 = body.get("foto_base64")
+
+    try:
+        c = _get_core()
+        resultado = c.processar_entrada(mensagem=mensagem, foto_base64=foto_base64)
+        return {
+            "ok": True,
+            "conhecida": resultado["conhecida"],
+            "resposta": resultado["resposta"],
+        }
+    except Exception as exc:
+        return JSONResponse(
+            status_code=500,
+            content={"ok": False, "erro": str(exc)},
+        )
 
 
 if __name__ == "__main__":
-    main()
+    uvicorn.run("servidor_orion:app", host=HOST, port=PORT, reload=False)

@@ -84,13 +84,8 @@ def listar_arquivos_rostos(service, folder_id: str = ROSTOS_FOLDER_ID) -> list[d
     return results.get("files", [])
 
 
-def sincronizar_ficha_pessoa(
-    service, perfil: dict, folder_id: str = ROSTOS_FOLDER_ID
-) -> str:
-    filename = f"{perfil['id']}.json"
-    query = (
-        f"name = '{filename}' and '{folder_id}' in parents and trashed = false"
-    )
+def _upsert_json_no_drive(service, filename: str, payload_obj: dict, folder_id: str) -> str:
+    query = f"name = '{filename}' and '{folder_id}' in parents and trashed = false"
     existing = (
         service.files()
         .list(q=query, spaces="drive", fields="files(id, name)")
@@ -98,7 +93,7 @@ def sincronizar_ficha_pessoa(
         .get("files", [])
     )
 
-    payload = json.dumps(perfil, ensure_ascii=False, indent=2).encode("utf-8")
+    payload = json.dumps(payload_obj, ensure_ascii=False, indent=2).encode("utf-8")
     media = MediaInMemoryUpload(payload, mimetype="application/json", resumable=False)
 
     if existing:
@@ -113,3 +108,50 @@ def sincronizar_ficha_pessoa(
         .execute()
     )
     return created["id"]
+
+
+def sincronizar_ficha_pessoa(
+    service, perfil: dict, folder_id: str = ROSTOS_FOLDER_ID
+) -> str:
+    return _upsert_json_no_drive(service, f"{perfil['id']}.json", perfil, folder_id)
+
+
+def salvar_foto_pessoa_drive(
+    service,
+    pessoa_id: str,
+    foto_bytes: bytes,
+    mime_type: str = "image/jpeg",
+    extensao: str = "jpg",
+    folder_id: str = ROSTOS_FOLDER_ID,
+) -> str:
+    filename = f"{pessoa_id}.{extensao}"
+    query = f"name = '{filename}' and '{folder_id}' in parents and trashed = false"
+    existing = (
+        service.files()
+        .list(q=query, spaces="drive", fields="files(id, name)")
+        .execute()
+        .get("files", [])
+    )
+
+    media = MediaInMemoryUpload(foto_bytes, mimetype=mime_type, resumable=False)
+    if existing:
+        file_id = existing[0]["id"]
+        service.files().update(fileId=file_id, media_body=media).execute()
+        return file_id
+
+    metadata = {"name": filename, "parents": [folder_id]}
+    created = (
+        service.files()
+        .create(body=metadata, media_body=media, fields="id")
+        .execute()
+    )
+    return created["id"]
+
+
+def apagar_arquivo_drive(service, file_id: str | None) -> None:
+    if not file_id:
+        return
+    try:
+        service.files().delete(fileId=file_id).execute()
+    except Exception:
+        pass

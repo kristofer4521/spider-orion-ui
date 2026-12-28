@@ -7,222 +7,181 @@
   <style>
     * {
       box-sizing: border-box;
-    }
-
-    body {
       margin: 0;
-      min-height: 100vh;
-      background: #090c14;
-      color: #f3f4f6;
-      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      padding: 0;
     }
 
-    #orion-link-panel {
-      position: fixed;
-      bottom: 16px;
-      left: 16px;
-      right: 16px;
-      background: rgba(15, 18, 28, 0.94);
-      color: #f3f4f6;
-      padding: 14px;
-      border-radius: 14px;
-      z-index: 9999;
-      border: 1px solid rgba(255, 255, 255, 0.14);
-      backdrop-filter: blur(8px);
-    }
-
-    .orion-header {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      gap: 8px;
-      margin-bottom: 8px;
-      font-size: 13px;
-    }
-
-    .orion-voice-toggle {
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #05070d;
       display: flex;
       align-items: center;
-      gap: 4px;
+      justify-content: center;
       cursor: pointer;
     }
 
-    #orion-log {
-      max-height: 140px;
-      overflow-y: auto;
-      font-size: 13px;
-      line-height: 1.45;
-      margin-bottom: 10px;
+    #orion-anim {
+      width: 100vw;
+      height: 100vh;
+      object-fit: contain;
+      user-select: none;
+      -webkit-user-select: none;
     }
 
-    .orion-log-line {
-      margin-bottom: 6px;
-    }
-
-    .orion-controls {
-      display: flex;
-      gap: 8px;
-    }
-
-    #orion-mic-btn {
-      padding: 10px 12px;
-      border-radius: 10px;
-      border: none;
-      background: #e11d48;
-      color: #fff;
-      font-weight: 600;
-      cursor: pointer;
-    }
-
-    #orion-input {
-      flex: 1;
-      min-width: 0;
-      padding: 10px;
-      border-radius: 10px;
-      border: 1px solid #374151;
-      background: #111827;
-      color: #fff;
-    }
-
-    #orion-send-btn {
-      padding: 10px 14px;
-      border-radius: 10px;
-      border: none;
-      background: #2563eb;
-      color: #fff;
-      font-weight: 600;
-      cursor: pointer;
+    #orion-video,
+    #orion-canvas {
+      display: none;
     }
   </style>
 </head>
 <body>
-  <div id="orion-link-panel">
-    <div class="orion-header">
-      <strong id="orion-pessoa-badge">Identidade: aguardando fala (pessoa_0)</strong>
-      <label class="orion-voice-toggle">
-        <input type="checkbox" id="orion-voz-ativa" checked />
-        Voz do Orion
-      </label>
-    </div>
-
-    <div id="orion-log">
-      <div class="orion-log-line"><em>Spider Orion:</em> Pronto para ouvir você, pessoa_0.</div>
-    </div>
-
-    <div class="orion-controls">
-      <button id="orion-mic-btn" type="button">Microfone</button>
-      <input id="orion-input" type="text" placeholder="Fale ou digite aqui..." />
-      <button id="orion-send-btn" type="button">Enviar</button>
-    </div>
-  </div>
+  <img id="orion-anim" src="/assets/Idle.gif" alt="Spider Orion" />
+  <video id="orion-video" autoplay playsinline muted></video>
+  <canvas id="orion-canvas"></canvas>
 
   <script>
     (() => {
-      const badge = document.getElementById("orion-pessoa-badge");
-      const log = document.getElementById("orion-log");
-      const input = document.getElementById("orion-input");
-      const sendBtn = document.getElementById("orion-send-btn");
-      const micBtn = document.getElementById("orion-mic-btn");
-      const vozCheckbox = document.getElementById("orion-voz-ativa");
+      const animImg = document.getElementById("orion-anim");
+      const video = document.getElementById("orion-video");
+      const canvas = document.getElementById("orion-canvas");
 
-      function adicionarLinha(autor, texto) {
-        const div = document.createElement("div");
-        div.className = "orion-log-line";
+      animImg.addEventListener("error", () => {
+        if (!animImg.dataset.fallbackTried) {
+          animImg.dataset.fallbackTried = "1";
+          animImg.src = "/assets/idle.gif";
+        }
+      }, { once: false });
 
-        const strong = document.createElement("strong");
-        strong.textContent = `${autor}: `;
+      let cameraPronta = false;
+      let ocupada = false;
+      let ouvindo = false;
 
-        const span = document.createElement("span");
-        span.textContent = texto;
-
-        div.appendChild(strong);
-        div.appendChild(span);
-        log.appendChild(div);
-        log.scrollTop = log.scrollHeight;
-      }
-
-      function falarTexto(texto) {
-        if (!vozCheckbox.checked || !("speechSynthesis" in window)) return;
-        window.speechSynthesis.cancel();
-        const fala = new SpeechSynthesisUtterance(texto);
-        fala.lang = "pt-BR";
-        fala.rate = 0.98;
-        fala.pitch = 0.88;
-        window.speechSynthesis.speak(fala);
-      }
-
-      function atualizarBadge(pessoa) {
-        if (!pessoa) return;
-        badge.textContent = `ID: ${pessoa.id} | falas: ${pessoa.total_interacoes}`;
-      }
-
-      async function enviarMensagem(texto) {
-        const limpo = (texto || "").trim();
-        if (!limpo) return;
-        adicionarLinha("pessoa_0", limpo);
-        input.value = "";
-
+      async function iniciarCamera() {
+        if (cameraPronta || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+          return;
+        }
         try {
-          const res = await fetch("/api/chat", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ mensagem: limpo })
+          const stream = await navigator.mediaDevices.getUserMedia({
+            video: { facingMode: "user" },
+            audio: false
           });
-          const data = await res.json();
-          if (!data.ok) {
-            adicionarLinha("Erro", data.erro || "Falha ao responder.");
+          video.srcObject = stream;
+          cameraPronta = true;
+        } catch (_) {}
+      }
+
+      function capturarFotoBase64() {
+        if (!cameraPronta || !video.videoWidth || !video.videoHeight) {
+          return null;
+        }
+        canvas.width = video.videoWidth;
+        canvas.height = video.videoHeight;
+        const ctx = canvas.getContext("2d");
+        ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+        return canvas.toDataURL("image/jpeg", 0.82);
+      }
+
+      function falarResposta(texto) {
+        return new Promise((resolve) => {
+          if (!texto || !("speechSynthesis" in window)) {
+            resolve();
             return;
           }
-          atualizarBadge(data.pessoa_0);
-          adicionarLinha("Spider Orion", data.resposta);
-          falarTexto(data.resposta);
-        } catch (err) {
-          adicionarLinha("Erro", "Não foi possível falar com o servidor.");
-        }
+          window.speechSynthesis.cancel();
+          const fala = new SpeechSynthesisUtterance(texto);
+          fala.lang = "pt-BR";
+          fala.rate = 0.98;
+          fala.pitch = 0.9;
+          fala.onend = () => resolve();
+          fala.onerror = () => resolve();
+          window.speechSynthesis.speak(fala);
+        });
       }
 
-      sendBtn.addEventListener("click", () => enviarMensagem(input.value));
-      input.addEventListener("keydown", (e) => {
-        if (e.key === "Enter") enviarMensagem(input.value);
-      });
-
       const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
-      if (SpeechRec && micBtn) {
-        const rec = new SpeechRec();
+      let rec = null;
+
+      if (SpeechRec) {
+        rec = new SpeechRec();
         rec.lang = "pt-BR";
+        rec.continuous = true;
         rec.interimResults = false;
 
-        micBtn.addEventListener("click", () => {
-          try {
-            rec.start();
-            micBtn.textContent = "Ouvindo...";
-          } catch (_) {}
-        });
+        rec.onresult = async (event) => {
+          if (ocupada) return;
+          for (let i = event.resultIndex; i < event.results.length; i++) {
+            const res = event.results[i];
+            if (!res.isFinal) continue;
+            const transcricao = (res[0].transcript || "").trim();
+            if (!transcricao) continue;
 
-        rec.onresult = (event) => {
-          const transcricao = event.results[0][0].transcript;
-          micBtn.textContent = "Microfone";
-          enviarMensagem(transcricao);
+            if (/\borion\b/i.test(transcricao)) {
+              ocupada = true;
+              try {
+                rec.stop();
+              } catch (_) {}
+
+              await iniciarCamera();
+              await new Promise((r) => setTimeout(r, 180));
+              const fotoBase64 = capturarFotoBase64();
+
+              try {
+                const resp = await fetch("/api/chat", {
+                  method: "POST",
+                  headers: { "Content-Type": "application/json" },
+                  body: JSON.stringify({
+                    mensagem: transcricao,
+                    foto_base64: fotoBase64
+                  })
+                });
+                const data = await resp.json();
+                if (data && data.ok && data.resposta) {
+                  await falarResposta(data.resposta);
+                }
+              } catch (_) {}
+
+              ocupada = false;
+              agendarEscuta(250);
+              break;
+            }
+          }
         };
 
         rec.onerror = () => {
-          micBtn.textContent = "Microfone";
+          ouvindo = false;
+          if (!ocupada) agendarEscuta(800);
         };
 
         rec.onend = () => {
-          micBtn.textContent = "Microfone";
+          ouvindo = false;
+          if (!ocupada) agendarEscuta(300);
         };
-      } else if (micBtn) {
-        micBtn.textContent = "Sem mic";
-        micBtn.disabled = true;
       }
 
-      fetch("/api/status")
-        .then((r) => r.json())
-        .then((d) => {
-          if (d.ok) atualizarBadge(d.pessoa_0);
-        })
-        .catch(() => {});
+      let timerEscuta = null;
+      function agendarEscuta(atrasoMs = 200) {
+        if (!rec || ocupada) return;
+        clearTimeout(timerEscuta);
+        timerEscuta = setTimeout(() => {
+          if (ocupada || ouvindo) return;
+          try {
+            rec.start();
+            ouvindo = true;
+          } catch (_) {}
+        }, atrasoMs);
+      }
+
+      document.body.addEventListener("click", async () => {
+        await iniciarCamera();
+        agendarEscuta(100);
+      });
+
+      window.addEventListener("load", async () => {
+        await iniciarCamera();
+        agendarEscuta(200);
+      });
     })();
   </script>
 </body>

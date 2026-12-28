@@ -1,24 +1,42 @@
-from datetime import datetime, timezone
+import base64
+from datetime import datetime, timedelta, timezone
+import io
 import json
+from pathlib import Path
+import re
+
 from google import genai
+from google.genai import types
+from PIL import Image
 
 from config_orion import (
+    BASE_DIR,
     GEMINI_MODEL,
     MEMORY_PATH,
     ROSTOS_FOLDER_ID,
     get_gemini_api_key,
 )
 from drive_orion import (
+    apagar_arquivo_drive,
     garantir_pasta_rostos,
     get_drive_service,
+    salvar_foto_pessoa_drive,
     sincronizar_ficha_pessoa,
 )
 
+FOTOS_LOCAIS_DIR = BASE_DIR / "orion_memory" / "rostos"
+DIAS_TROCA_FOTO = 7
+
 SISTEMA_ORION = (
-    "Você é o Spider Orion: um autômato aranha companheiro e assistente técnico "
-    "no estilo J.A.R.V.I.S. — calmo, atento, direto e prestativo. "
-    "Responda em português natural e conciso, adequado para ser ouvido em voz alta "
-    "no celular (evite listas longas ou símbolos difíceis de ler em voz)."
+    "Você é o Spider Orion: um autômato aranha companheiro e assistente expressivo "
+    "e caloroso. Responda em português natural, fluido e feito para ser ouvido em voz alta. "
+    "REGRA ESTRITA: NUNCA use ou mencione 'pessoa_0', 'pessoa_1', 'pessoa_X', IDs internos, "
+    "códigos, 'memória JSON', 'banco de dados' ou termos técnicos de identificação. "
+    "Mesmo quando não souber o nome real da pessoa, aja como se a reconhecesse naturalmente "
+    "pelo convívio ou pela conversa (por exemplo: 'Oi! Lembra de mim?' / 'Oi! Sim, "
+    "lembrei de você! Te conheci faz algumas semanas, não é?'). "
+    "Se fizer algum gesto ou movimento, descreva de forma leve e natural entre parênteses, "
+    "como '(acena enquanto fala)'."
 )
 
 
@@ -28,23 +46,13 @@ class SpiderOrionCore:
         self.genai_client = genai.Client(api_key=get_gemini_api_key())
         self.drive_service = get_drive_service()
         self.rostos_id, self.rostos_name = garantir_pasta_rostos(self.drive_service)
+        FOTOS_LOCAIS_DIR.mkdir(parents=True, exist_ok=True)
         self.memoria = self._carregar_memoria()
 
     def _memoria_padrao(self) -> dict:
-        agora = datetime.now(timezone.utc).isoformat()
         return {
-            "pessoas": {
-                "pessoa_0": {
-                    "id": "pessoa_0",
-                    "rotulo": "pessoa_0",
-                    "nome_informado": None,
-                    "criado_em": agora,
-                    "atualizado_em": agora,
-                    "total_interacoes": 0,
-                    "notas": [],
-                    "drive_file_id": None,
-                }
-            },
+            "proximo_id": 0,
+            "pessoas": {},
             "historico": [],
         }
 
@@ -53,9 +61,9 @@ class SpiderOrionCore:
             return self._memoria_padrao()
         try:
             data = json.loads(MEMORY_PATH.read_text(encoding="utf-8"))
-            if "pessoas" not in data or "pessoa_0" not in data["pessoas"]:
-                return self._memoria_padrao()
+            data.setdefault("pessoas", {})
             data.setdefault("historico", [])
+            data.setdefault("proximo_id", len(data["pessoas"]))
             return data
         except Exception:
             return self._memoria_padrao()
@@ -66,62 +74,257 @@ class SpiderOrionCore:
             encoding="utf-8",
         )
 
-    def registrar_fala_pessoa_0(self, mensagem: str) -> dict:
-        agora = datetime.now(timezone.utc).isoformat()
-        pessoa = self.memoria["pessoas"]["pessoa_0"]
-        pessoa["total_interacoes"] += 1
-        pessoa["atualizado_em"] = agora
+    def _gerar_novo_id(self) -> str:
+        while True:
+            candidato = f"pessoa_{self.memoria['proximo_id']}"
+            self.memoria["proximo_id"] += 1
+            if candidato not in self.memoria["pessoas"]:
+                return candidato
 
-        trecho = mensagem.strip()[:140]
-        if trecho and trecho not in pessoa["notas"]:
-            pessoa["notas"].append(trecho)
-            pessoa["notas"] = pessoa["notas"][-10:]
+    def _decodificar_imagem(self, foto_base64: str | None) -> tuple[bytes | None, str]:
+        if not foto_base64:
+            return None, "image/jpeg"
+
+        mime_type = "image/jpeg"
+        dados_b64 = foto_base64.strip()
+        if dados_b64.startswith("data:"):
+            cabecalho, _, dados_b64 = dados_b64.partition(",")
+            if ";" in cabecalho and ":" in cabecalho:
+                mime_type = (
+                    cabecalho.split(":", 1)[1].split(";", 1)[0].strip() or "image/jpeg"
+                )
+
+        raw = base64.b64decode(dados_b64)
+        return raw, mime_type
+
+    def _preparar_foto_com_opencv(
+        self, foto_bytes: bytes | None, mime_type: str
+    ) -> tuple[bytes | None, str, int]:
+        if not foto_bytes:
+            return None, mime_type, 0
 
         try:
-            drive_id = sincronizar_ficha_pessoa(
+            pil_img = Image.open(io.BytesIO(foto_bytes)).convert("RGB")
+            pil_img.thumbnail((1024, 1024))
+            buf = io.BytesIO()
+            pil_img.save(buf, format="JPEG", quality=88)
+            return buf.getvalue(), "image/jpeg", 0
+        except Exception:
+            return foto_bytes, mime_type, 0
+
+    def _comparar_rosto_com_salvos_via_gemini(
+        self, foto_bytes: bytes | None, mime_type: str
+    ) -> str | None:
+        if not foto_bytes:
+            return None
+
+        candidatos: list[tuple[str, bytes, str]] = []
+        for pessoa_id, perfil in self.memoria["pessoas"].items():
+            caminho_str = perfil.get("foto_arquivo_local")
+            if not caminho_str:
+                continue
+            caminho = Path(caminho_str)
+            if caminho.exists():
+                ext = caminho.suffix.lower()
+                c_mime = "image/png" if ext == ".png" else "image/jpeg"
+                candidatos.append((pessoa_id, caminho.read_bytes(), c_mime))
+
+        if not candidatos:
+            return None
+
+        contents: list = [
+            "Compare a PRIMEIRA foto (foto atual) com cada foto de referência listada a seguir. "
+            "Responda APENAS com o identificador exato da pessoa se for claramente a mesma pessoa, "
+            "ou responda NENHUMA se não corresponder a nenhuma ou não der para confirmar com segurança."
+        ]
+        contents.append("Foto atual:")
+        contents.append(types.Part.from_bytes(data=foto_bytes, mime_type=mime_type))
+
+        for idx, (pessoa_id, c_bytes, c_mime) in enumerate(candidatos, start=1):
+            contents.append(f"Referência {idx} ({pessoa_id}):")
+            contents.append(types.Part.from_bytes(data=c_bytes, mime_type=c_mime))
+
+        try:
+            resp = self.genai_client.models.generate_content(
+                model=self.model,
+                contents=contents,
+                config={
+                    "system_instruction": (
+                        "Você é um comparador visual objetivo. Retorne apenas um ID da lista "
+                        "ou a palavra NENHUMA, sem explicações extras."
+                    ),
+                    "temperature": 0.0,
+                },
+            )
+            resultado = (resp.text or "").strip().splitlines()[0].strip()
+            for pessoa_id, _, _ in candidatos:
+                if resultado == pessoa_id or pessoa_id in resultado:
+                    return pessoa_id
+        except Exception:
+            pass
+
+        return None
+
+    def _foto_expirada_7_dias(self, perfil: dict, agora: datetime) -> bool:
+        ultima_str = perfil.get("ultima_foto_em")
+        if not ultima_str or not perfil.get("foto_arquivo_local"):
+            return True
+        try:
+            ultima_dt = datetime.fromisoformat(ultima_str)
+            if ultima_dt.tzinfo is None:
+                ultima_dt = ultima_dt.replace(tzinfo=timezone.utc)
+            return (agora - ultima_dt) >= timedelta(days=DIAS_TROCA_FOTO)
+        except Exception:
+            return True
+
+    def _gravar_foto_pessoa(
+        self,
+        perfil: dict,
+        foto_bytes: bytes,
+        mime_type: str,
+        agora: datetime,
+    ) -> None:
+        ext = "png" if "png" in mime_type else "jpg"
+        antigo_local = perfil.get("foto_arquivo_local")
+        if antigo_local:
+            caminho_antigo = Path(antigo_local)
+            if caminho_antigo.exists():
+                try:
+                    caminho_antigo.unlink()
+                except Exception:
+                    pass
+
+        antigo_drive_id = perfil.get("drive_foto_id")
+        if antigo_drive_id:
+            apagar_arquivo_drive(self.drive_service, antigo_drive_id)
+
+        novo_local = FOTOS_LOCAIS_DIR / f"{perfil['id']}.{ext}"
+        novo_local.write_bytes(foto_bytes)
+        perfil["foto_arquivo_local"] = str(novo_local)
+        perfil["ultima_foto_em"] = agora.isoformat()
+
+        try:
+            drive_foto_id = salvar_foto_pessoa_drive(
                 self.drive_service,
-                pessoa,
+                pessoa_id=perfil["id"],
+                foto_bytes=foto_bytes,
+                mime_type=mime_type,
+                extensao=ext,
                 folder_id=self.rostos_id or ROSTOS_FOLDER_ID,
             )
-            pessoa["drive_file_id"] = drive_id
+            perfil["drive_foto_id"] = drive_foto_id
+        except Exception:
+            pass
+
+    def _limpar_ids_da_fala(self, texto_resposta: str) -> str:
+        limpo = re.sub(r"\bpessoa_\d+\b", "", texto_resposta, flags=re.IGNORECASE)
+        limpo = re.sub(r"\bpessoa_x\b", "", limpo, flags=re.IGNORECASE)
+        limpo = re.sub(r"[ \t]{2,}", " ", limpo)
+        return limpo.strip()
+
+    def processar_entrada(
+        self,
+        mensagem: str,
+        foto_base64: str | None = None,
+    ) -> dict:
+        texto = (mensagem or "").strip()
+        if not texto and not foto_base64:
+            raise ValueError("Nenhuma fala ou foto recebida.")
+
+        agora = datetime.now(timezone.utc)
+        raw_bytes, raw_mime = self._decodificar_imagem(foto_base64)
+        foto_bytes, mime_type, _qtd_rostos = self._preparar_foto_com_opencv(
+            raw_bytes, raw_mime
+        )
+
+        pessoa_id = self._comparar_rosto_com_salvos_via_gemini(foto_bytes, mime_type)
+
+        if pessoa_id and pessoa_id in self.memoria["pessoas"]:
+            perfil = self.memoria["pessoas"][pessoa_id]
+            conhecida = True
+            if foto_bytes and self._foto_expirada_7_dias(perfil, agora):
+                self._gravar_foto_pessoa(perfil, foto_bytes, mime_type, agora)
+        else:
+            conhecida = False
+            pessoa_id = self._gerar_novo_id()
+            perfil = {
+                "id": pessoa_id,
+                "rotulo": pessoa_id,
+                "criado_em": agora.isoformat(),
+                "atualizado_em": agora.isoformat(),
+                "ultima_foto_em": None,
+                "total_interacoes": 0,
+                "foto_arquivo_local": None,
+                "drive_foto_id": None,
+                "drive_ficha_id": None,
+                "notas": [],
+            }
+            self.memoria["pessoas"][pessoa_id] = perfil
+            if foto_bytes:
+                self._gravar_foto_pessoa(perfil, foto_bytes, mime_type, agora)
+
+        perfil["total_interacoes"] += 1
+        perfil["atualizado_em"] = agora.isoformat()
+        if texto:
+            trecho = texto[:140]
+            if trecho not in perfil["notas"]:
+                perfil["notas"].append(trecho)
+                perfil["notas"] = perfil["notas"][-10:]
+
+        try:
+            ficha_id = sincronizar_ficha_pessoa(
+                self.drive_service,
+                perfil,
+                folder_id=self.rostos_id or ROSTOS_FOLDER_ID,
+            )
+            perfil["drive_ficha_id"] = ficha_id
         except Exception:
             pass
 
         self._salvar_memoria()
-        return pessoa
 
-    def conversar(self, mensagem: str, pessoa_id: str = "pessoa_0") -> dict:
-        texto = (mensagem or "").strip()
-        if not texto:
-            raise ValueError("Mensagem vazia.")
-
-        perfil = self.registrar_fala_pessoa_0(texto)
-        self.memoria["historico"].append({"role": "user", "text": texto})
+        fala_usuario = texto or "Oi!"
+        self.memoria["historico"].append(
+            {"role": "user", "text": f"[{pessoa_id}] {fala_usuario}"}
+        )
         self.memoria["historico"] = self.memoria["historico"][-12:]
 
-        contexto_historico = "\n".join(
-            f"{'pessoa_0' if item['role'] == 'user' else 'Spider Orion'}: {item['text']}"
-            for item in self.memoria["historico"][:-1]
+        contexto = "\n".join(
+            f"{item['role']}: {item['text']}" for item in self.memoria["historico"][:-1]
         )
-        prompt = texto
-        if contexto_historico:
-            prompt = (
-                f"Contexto recente:\n{contexto_historico}\n\n"
-                f"Nova fala de {pessoa_id}: {texto}"
+
+        instrucao_turno = (
+            "Situação do encontro: "
+            + (
+                "você já conhece essa pessoa de encontros anteriores."
+                if conhecida
+                else "é a primeira vez que você vê/conversa com essa pessoa."
             )
+            + "\nLembre-se: nunca fale 'pessoa_0', 'pessoa_1' ou qualquer código de identificação.\n"
+        )
+        if contexto:
+            instrucao_turno += f"Conversas recentes:\n{contexto}\n"
+        instrucao_turno += f"O que a pessoa disse agora: {fala_usuario}"
+
+        contents: list = [instrucao_turno]
+        if foto_bytes:
+            contents.append(types.Part.from_bytes(data=foto_bytes, mime_type=mime_type))
 
         response = self.genai_client.models.generate_content(
             model=self.model,
-            contents=prompt,
+            contents=contents,
             config={"system_instruction": SISTEMA_ORION},
         )
-        resposta = (response.text or "").strip() or "Estou na escuta, pessoa_0."
+        resposta_bruta = (response.text or "").strip() or "Oi! Tô aqui com você!"
+        resposta = self._limpar_ids_da_fala(resposta_bruta)
 
         self.memoria["historico"].append({"role": "model", "text": resposta})
         self.memoria["historico"] = self.memoria["historico"][-12:]
         self._salvar_memoria()
 
         return {
+            "pessoa_id": pessoa_id,
+            "conhecida": conhecida,
             "pessoa": perfil,
             "resposta": resposta,
         }
