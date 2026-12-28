@@ -4,18 +4,207 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Spider Orion UI</title>
-</head>
-<body style="margin: 0; background: #000; overflow: hidden;">
-  <img
-    id="bg-animacao"
-    src="assets/Idle.gif"
-    alt="Spider Orion Idle"
-    style="position: fixed; inset: 0; width: 100vw; height: 100vh; object-fit: cover; image-rendering: pixelated;"
-  />
+  <style>
+    body {
+      margin: 0;
+      background: #000;
+      color: #00ffcc;
+      font-family: monospace;
+      overflow: hidden;
+      height: 100vh;
+      width: 100vw;
+    }
 
-  <!-- Futura camada de telemetria -->
-  <div id="telemetria" style="display: none; position: relative; z-index: 2; color: #fff;">
-    <p>Telemetria aqui</p>
+    /* Fundo animado (rosto) */
+    #bg-animacao {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100vh;
+      object-fit: cover;
+      image-rendering: pixelated;
+      z-index: 1;
+    }
+
+    /* Aviso discreto para liberar o microfone no primeiro toque */
+    #aviso-mic {
+      position: fixed;
+      bottom: 12px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 3;
+      background: rgba(0, 0, 0, 0.7);
+      border: 1px solid #00ffcc;
+      padding: 6px 12px;
+      font-size: 12px;
+      border-radius: 6px;
+      pointer-events: none;
+    }
+
+    /* Tela de Telemetria */
+    #telemetria {
+      display: none;
+      position: relative;
+      z-index: 2;
+      padding: 20px;
+      box-sizing: border-box;
+      height: 100vh;
+      width: 100vw;
+      background: #000;
+    }
+
+    h1 {
+      font-size: 20px;
+      margin-top: 0;
+      border-bottom: 1px solid #00ffcc;
+      padding-bottom: 8px;
+    }
+
+    .linha {
+      margin: 12px 0;
+      font-size: 15px;
+    }
+
+    .valor {
+      color: #fff;
+    }
+  </style>
+</head>
+<body>
+
+  <!-- Rostinho em GIF -->
+  <img id="bg-animacao" src="assets/Idle.gif" alt="Spider Orion Idle" />
+
+  <!-- Dica para ativar voz -->
+  <div id="aviso-mic">Toque na tela para ativar o microfone</div>
+
+  <!-- Painel de Telemetria -->
+  <div id="telemetria">
+    <h1>SPIDER ORION // TELEMETRIA</h1>
+    <div class="linha">modo: <span class="valor" id="status-modo">telemetria</span></div>
+    <div class="linha">esp32: <span class="valor" id="status-esp">null (desconectado)</span></div>
+    <div class="linha">bateria_robo: <span class="valor" id="bat-robo">null</span></div>
+    <div class="linha">bateria_celular: <span class="valor" id="bat-celular">lendo...</span></div>
+    <div class="linha">microfone: <span class="valor" id="status-mic">inativo</span></div>
+    <div class="linha">ultima_fala: <span class="valor" id="ultima-fala">-</span></div>
+    <div class="linha">resolucao_tela: <span class="valor" id="info-tela">-</span></div>
+    <p style="margin-top: 24px; font-size: 12px; color: #888;">
+      Fale "Orion, voltar" ou toque na tela para voltar ao rosto.
+    </p>
   </div>
+
+  <script>
+    const imgIdle = document.getElementById("bg-animacao");
+    const painelTelemetria = document.getElementById("telemetria");
+    const avisoMic = document.getElementById("aviso-mic");
+
+    const statusMic = document.getElementById("status-mic");
+    const ultimaFala = document.getElementById("ultima-fala");
+    const batCelular = document.getElementById("bat-celular");
+    const infoTela = document.getElementById("info-tela");
+
+    let emTelemetria = false;
+    let micAtivo = false;
+    let recognition = null;
+
+    // Atualiza tamanho da tela
+    function atualizarTela() {
+      infoTela.textContent = `${window.innerWidth}x${window.innerHeight}`;
+    }
+    atualizarTela();
+    window.addEventListener("resize", atualizarTela);
+
+    // Lê a bateria do celular (se o navegador suportar)
+    if (navigator.getBattery) {
+      navigator.getBattery().then((battery) => {
+        function atualizarBateria() {
+          const pct = Math.round(battery.level * 100);
+          const carg = battery.charging ? "carregando" : "descarga";
+          batCelular.textContent = `${pct}% (${carg})`;
+        }
+        atualizarBateria();
+        battery.addEventListener("levelchange", atualizarBateria);
+        battery.addEventListener("chargingchange", atualizarBateria);
+      });
+    } else {
+      batCelular.textContent = "null";
+    }
+
+    // Troca entre modo Rosto e modo Telemetria
+    function ativarTelemetria(ativar) {
+      emTelemetria = ativar;
+      if (ativar) {
+        imgIdle.style.display = "none";
+        painelTelemetria.style.display = "block";
+        avisoMic.style.display = "none";
+      } else {
+        imgIdle.style.display = "block";
+        painelTelemetria.style.display = "none";
+      }
+    }
+
+    // Configura o reconhecimento de voz (Web Speech API)
+    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+
+    function iniciarMicrofone() {
+      if (!SpeechRecognition) {
+        statusMic.textContent = "nao suportado";
+        avisoMic.textContent = "Navegador sem suporte a voz";
+        return;
+      }
+
+      if (micAtivo) return;
+
+      recognition = new SpeechRecognition();
+      recognition.lang = "pt-BR";
+      recognition.continuous = true;
+      recognition.interimResults = false;
+
+      recognition.onstart = () => {
+        micAtivo = true;
+        statusMic.textContent = "ativo (ouvindo)";
+        avisoMic.style.display = "none";
+      };
+
+      recognition.onresult = (event) => {
+        const ultimo = event.results[event.results.length - 1];
+        const texto = ultimo[0].transcript.trim().toLowerCase();
+        ultimaFala.textContent = texto;
+
+        if (texto.includes("telemetria")) {
+          ativarTelemetria(true);
+        } else if (texto.includes("voltar") || texto.includes("rosto") || texto.includes("idle")) {
+          ativarTelemetria(false);
+        }
+      };
+
+      recognition.onerror = (event) => {
+        statusMic.textContent = `erro (${event.error})`;
+      };
+
+      recognition.onend = () => {
+        // Reinicia automaticamente para ficar ouvindo sempre
+        micAtivo = false;
+        if (document.visibilityState === "visible") {
+          setTimeout(() => {
+            try { recognition.start(); } catch (e) {}
+          }, 300);
+        }
+      };
+
+      try {
+        recognition.start();
+      } catch (e) {}
+    }
+
+    // Primeiro toque libera o microfone; se já estiver em telemetria, toque alterna
+    document.addEventListener("click", () => {
+      if (!micAtivo) {
+        iniciarMicrofone();
+      } else if (emTelemetria) {
+        ativarTelemetria(false);
+      }
+    });
+  </script>
 </body>
 </html>
