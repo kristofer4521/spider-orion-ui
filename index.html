@@ -15,7 +15,6 @@
       width: 100vw;
     }
 
-    /* Fundo animado (rosto) */
     #bg-animacao {
       position: fixed;
       inset: 0;
@@ -26,69 +25,240 @@
       z-index: 1;
     }
 
-    /* Aviso discreto para liberar o microfone no primeiro toque */
     #aviso-mic {
       position: fixed;
       bottom: 12px;
       left: 50%;
       transform: translateX(-50%);
       z-index: 3;
-      background: rgba(0, 0, 0, 0.7);
+      background: rgba(0, 0, 0, 0.75);
       border: 1px solid #00ffcc;
       padding: 6px 12px;
       font-size: 12px;
       border-radius: 6px;
       pointer-events: none;
+      white-space: nowrap;
     }
 
-    /* Tela de Telemetria */
     #telemetria {
       display: none;
       position: relative;
       z-index: 2;
-      padding: 20px;
+      padding: 14px 16px;
       box-sizing: border-box;
       height: 100vh;
       width: 100vw;
       background: #000;
+      overflow-y: auto;
     }
 
     h1 {
-      font-size: 20px;
-      margin-top: 0;
+      font-size: 17px;
+      margin: 0 0 10px 0;
       border-bottom: 1px solid #00ffcc;
-      padding-bottom: 8px;
+      padding-bottom: 6px;
     }
 
     .linha {
-      margin: 12px 0;
-      font-size: 15px;
+      margin: 5px 0;
+      font-size: 13px;
     }
 
     .valor {
       color: #fff;
     }
+
+    .secao {
+      margin-top: 12px;
+      padding-top: 10px;
+      border-top: 1px dashed rgba(0, 255, 204, 0.35);
+    }
+
+    .secao-titulo {
+      font-size: 13px;
+      margin-bottom: 8px;
+      color: #00ffcc;
+    }
+
+    /* Círculo de inclinação */
+    .circulo-wrap {
+      display: flex;
+      justify-content: center;
+      margin: 8px 0 10px 0;
+    }
+
+    #circulo-inclinacao {
+      width: 130px;
+      height: 130px;
+      border-radius: 50%;
+      border: 2px solid #00ffcc;
+      position: relative;
+      background: radial-gradient(circle, rgba(0, 255, 204, 0.12) 0%, rgba(0, 0, 0, 0.9) 75%);
+    }
+
+    #circulo-inclinacao::before,
+    #circulo-inclinacao::after {
+      content: "";
+      position: absolute;
+      background: rgba(0, 255, 204, 0.25);
+    }
+
+    #circulo-inclinacao::before {
+      width: 100%;
+      height: 1px;
+      top: 50%;
+      left: 0;
+    }
+
+    #circulo-inclinacao::after {
+      height: 100%;
+      width: 1px;
+      left: 50%;
+      top: 0;
+    }
+
+    #ponto-inclinacao {
+      width: 14px;
+      height: 14px;
+      border-radius: 50%;
+      background: #fff;
+      border: 2px solid #00ffcc;
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      transform: translate(-50%, -50%);
+      box-shadow: 0 0 8px #00ffcc;
+    }
+
+    /* Barras */
+    .barra-item {
+      margin: 7px 0;
+      font-size: 12px;
+    }
+
+    .barra-topo {
+      display: flex;
+      justify-content: space-between;
+      margin-bottom: 3px;
+    }
+
+    .barra-trilha {
+      width: 100%;
+      height: 10px;
+      background: #111;
+      border: 1px solid #00ffcc;
+      position: relative;
+      overflow: hidden;
+    }
+
+    /* Barra centrada para valores positivos/negativos */
+    .barra-centro {
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      left: 50%;
+      width: 0%;
+      background: #00ffcc;
+      transform: translateX(0%);
+    }
+
+    .barra-fill {
+      height: 100%;
+      width: 0%;
+      background: #00ffcc;
+    }
   </style>
 </head>
 <body>
 
-  <!-- Rostinho em GIF -->
   <img id="bg-animacao" src="assets/Idle.gif" alt="Spider Orion Idle" />
+  <div id="aviso-mic">Toque na tela para ativar voz e sensores</div>
 
-  <!-- Dica para ativar voz -->
-  <div id="aviso-mic">Toque na tela para ativar o microfone</div>
-
-  <!-- Painel de Telemetria -->
   <div id="telemetria">
     <h1>SPIDER ORION // TELEMETRIA</h1>
+
     <div class="linha">modo: <span class="valor" id="status-modo">telemetria</span></div>
     <div class="linha">esp32: <span class="valor" id="status-esp">null (desconectado)</span></div>
     <div class="linha">bateria_robo: <span class="valor" id="bat-robo">null</span></div>
     <div class="linha">bateria_celular: <span class="valor" id="bat-celular">lendo...</span></div>
     <div class="linha">microfone: <span class="valor" id="status-mic">inativo</span></div>
+    <div class="linha">sensores: <span class="valor" id="status-sensores">aguardando toque</span></div>
     <div class="linha">ultima_fala: <span class="valor" id="ultima-fala">-</span></div>
     <div class="linha">resolucao_tela: <span class="valor" id="info-tela">-</span></div>
-    <p style="margin-top: 24px; font-size: 12px; color: #888;">
+
+    <div class="secao">
+      <div class="secao-titulo">INCLINACAO (CIRCULO)</div>
+      <div class="circulo-wrap">
+        <div id="circulo-inclinacao">
+          <div id="ponto-inclinacao"></div>
+        </div>
+      </div>
+      <div class="linha">orientacao_deg: <span class="valor" id="dados-orientacao">alpha: null | beta: null | gamma: null</span></div>
+    </div>
+
+    <div class="secao">
+      <div class="secao-titulo">ACELEROMETRO (3 BARRAS)</div>
+
+      <div class="barra-item">
+        <div class="barra-topo">
+          <span>ACCEL X</span>
+          <span class="valor" id="val-ax">null</span>
+        </div>
+        <div class="barra-trilha">
+          <div class="barra-centro" id="barra-ax"></div>
+        </div>
+      </div>
+
+      <div class="barra-item">
+        <div class="barra-topo">
+          <span>ACCEL Y</span>
+          <span class="valor" id="val-ay">null</span>
+        </div>
+        <div class="barra-trilha">
+          <div class="barra-centro" id="barra-ay"></div>
+        </div>
+      </div>
+
+      <div class="barra-item">
+        <div class="barra-topo">
+          <span>ACCEL Z</span>
+          <span class="valor" id="val-az">null</span>
+        </div>
+        <div class="barra-trilha">
+          <div class="barra-centro" id="barra-az"></div>
+        </div>
+      </div>
+
+      <div class="linha">accel_sem_gravidade: <span class="valor" id="dados-accel-linear">x: null | y: null | z: null</span></div>
+    </div>
+
+    <div class="secao">
+      <div class="secao-titulo">GIROSCOPIO E ROTACAO</div>
+
+      <div class="barra-item">
+        <div class="barra-topo">
+          <span>ROTACAO (GYRO Z / ALPHA)</span>
+          <span class="valor" id="val-rot">null</span>
+        </div>
+        <div class="barra-trilha">
+          <div class="barra-centro" id="barra-rot"></div>
+        </div>
+      </div>
+
+      <div class="barra-item">
+        <div class="barra-topo">
+          <span>INTENSIDADE ROTACAO TOTAL</span>
+          <span class="valor" id="val-rot-mag">null</span>
+        </div>
+        <div class="barra-trilha">
+          <div class="barra-fill" id="barra-rot-mag"></div>
+        </div>
+      </div>
+
+      <div class="linha">gyro_deg_s: <span class="valor" id="dados-gyro">alpha: null | beta: null | gamma: null</span></div>
+    </div>
+
+    <p style="margin-top: 16px; font-size: 11px; color: #888;">
       Fale "Orion, voltar" ou toque na tela para voltar ao rosto.
     </p>
   </div>
@@ -99,22 +269,73 @@
     const avisoMic = document.getElementById("aviso-mic");
 
     const statusMic = document.getElementById("status-mic");
+    const statusSensores = document.getElementById("status-sensores");
     const ultimaFala = document.getElementById("ultima-fala");
     const batCelular = document.getElementById("bat-celular");
     const infoTela = document.getElementById("info-tela");
 
+    const pontoInclinacao = document.getElementById("ponto-inclinacao");
+    const dadosOrientacao = document.getElementById("dados-orientacao");
+    const dadosAccelLinear = document.getElementById("dados-accel-linear");
+    const dadosGyro = document.getElementById("dados-gyro");
+
+    const valAx = document.getElementById("val-ax");
+    const valAy = document.getElementById("val-ay");
+    const valAz = document.getElementById("val-az");
+    const barraAx = document.getElementById("barra-ax");
+    const barraAy = document.getElementById("barra-ay");
+    const barraAz = document.getElementById("barra-az");
+
+    const valRot = document.getElementById("val-rot");
+    const valRotMag = document.getElementById("val-rot-mag");
+    const barraRot = document.getElementById("barra-rot");
+    const barraRotMag = document.getElementById("barra-rot-mag");
+
     let emTelemetria = false;
     let micAtivo = false;
+    let sensoresAtivos = false;
     let recognition = null;
 
-    // Atualiza tamanho da tela
+    function fmt(num, casas = 2) {
+      if (num === null || num === undefined || Number.isNaN(num)) return "null";
+      return Number(num).toFixed(casas);
+    }
+
+    function atualizarBarraCentral(el, valor, maxAbs) {
+      if (valor === null || valor === undefined || Number.isNaN(valor)) {
+        el.style.left = "50%";
+        el.style.width = "0%";
+        return;
+      }
+      const clamped = Math.max(-maxAbs, Math.min(maxAbs, valor));
+      const pct = (Math.abs(clamped) / maxAbs) * 50;
+      if (clamped >= 0) {
+        el.style.left = "50%";
+        el.style.width = `${pct}%`;
+      } else {
+        el.style.left = `${50 - pct}%`;
+        el.style.width = `${pct}%`;
+      }
+    }
+
+    function atualizarCirculoInclinacao(x, y) {
+      const raioMaximoPx = 52; // metade do círculo (65px) menos margem do ponto
+      const maxAccel = 9.8;
+      const nx = x === null || x === undefined ? 0 : Math.max(-1, Math.min(1, x / maxAccel));
+      const ny = y === null || y === undefined ? 0 : Math.max(-1, Math.min(1, y / maxAccel));
+
+      // No celular, inclinar para a direita dá X positivo; inclinar para cima/baixo varia Y
+      const dx = nx * raioMaximoPx;
+      const dy = -ny * raioMaximoPx;
+      pontoInclinacao.style.transform = `translate(calc(-50% + ${dx.toFixed(1)}px), calc(-50% + ${dy.toFixed(1)}px))`;
+    }
+
     function atualizarTela() {
       infoTela.textContent = `${window.innerWidth}x${window.innerHeight}`;
     }
     atualizarTela();
     window.addEventListener("resize", atualizarTela);
 
-    // Lê a bateria do celular (se o navegador suportar)
     if (navigator.getBattery) {
       navigator.getBattery().then((battery) => {
         function atualizarBateria() {
@@ -130,7 +351,6 @@
       batCelular.textContent = "null";
     }
 
-    // Troca entre modo Rosto e modo Telemetria
     function ativarTelemetria(ativar) {
       emTelemetria = ativar;
       if (ativar) {
@@ -143,16 +363,84 @@
       }
     }
 
-    // Configura o reconhecimento de voz (Web Speech API)
+    function lidarComMotion(event) {
+      sensoresAtivos = true;
+      statusSensores.textContent = "ativo";
+
+      const g = event.accelerationIncludingGravity || {};
+      const lin = event.acceleration || {};
+      const rot = event.rotationRate || {};
+
+      const ax = g.x ?? null;
+      const ay = g.y ?? null;
+      const az = g.z ?? null;
+
+      valAx.textContent = `${fmt(ax)} m/s²`;
+      valAy.textContent = `${fmt(ay)} m/s²`;
+      valAz.textContent = `${fmt(az)} m/s²`;
+
+      atualizarBarraCentral(barraAx, ax, 15);
+      atualizarBarraCentral(barraAy, ay, 15);
+      atualizarBarraCentral(barraAz, az, 15);
+      atualizarCirculoInclinacao(ax, ay);
+
+      dadosAccelLinear.textContent = `x: ${fmt(lin.x)} | y: ${fmt(lin.y)} | z: ${fmt(lin.z)}`;
+
+      const rAlpha = rot.alpha ?? null;
+      const rBeta = rot.beta ?? null;
+      const rGamma = rot.gamma ?? null;
+
+      dadosGyro.textContent = `alpha: ${fmt(rAlpha, 1)} | beta: ${fmt(rBeta, 1)} | gamma: ${fmt(rGamma, 1)}`;
+      valRot.textContent = `${fmt(rAlpha, 1)} °/s`;
+      atualizarBarraCentral(barraRot, rAlpha, 180);
+
+      if (rAlpha !== null || rBeta !== null || rGamma !== null) {
+        const mag = Math.hypot(rAlpha || 0, rBeta || 0, rGamma || 0);
+        valRotMag.textContent = `${fmt(mag, 1)} °/s`;
+        const pctMag = Math.max(0, Math.min(100, (mag / 240) * 100));
+        barraRotMag.style.width = `${pctMag}%`;
+      } else {
+        valRotMag.textContent = "null";
+        barraRotMag.style.width = "0%";
+      }
+    }
+
+    function lidarComOrientacao(event) {
+      sensoresAtivos = true;
+      statusSensores.textContent = "ativo";
+      dadosOrientacao.textContent =
+        `alpha: ${fmt(event.alpha, 1)} | beta: ${fmt(event.beta, 1)} | gamma: ${fmt(event.gamma, 1)}`;
+    }
+
+    async function iniciarSensores() {
+      try {
+        if (typeof DeviceMotionEvent !== "undefined" && typeof DeviceMotionEvent.requestPermission === "function") {
+          const resMotion = await DeviceMotionEvent.requestPermission();
+          if (resMotion !== "granted") {
+            statusSensores.textContent = "permissao negada";
+            return;
+          }
+        }
+        if (typeof DeviceOrientationEvent !== "undefined" && typeof DeviceOrientationEvent.requestPermission === "function") {
+          await DeviceOrientationEvent.requestPermission().catch(() => {});
+        }
+        window.addEventListener("devicemotion", lidarComMotion, { passive: true });
+        window.addEventListener("deviceorientation", lidarComOrientacao, { passive: true });
+        if (!sensoresAtivos) {
+          statusSensores.textContent = "aguardando leitura...";
+        }
+      } catch (e) {
+        statusSensores.textContent = "nao suportado";
+      }
+    }
+
     const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
 
     function iniciarMicrofone() {
       if (!SpeechRecognition) {
         statusMic.textContent = "nao suportado";
-        avisoMic.textContent = "Navegador sem suporte a voz";
         return;
       }
-
       if (micAtivo) return;
 
       recognition = new SpeechRecognition();
@@ -183,7 +471,6 @@
       };
 
       recognition.onend = () => {
-        // Reinicia automaticamente para ficar ouvindo sempre
         micAtivo = false;
         if (document.visibilityState === "visible") {
           setTimeout(() => {
@@ -197,8 +484,8 @@
       } catch (e) {}
     }
 
-    // Primeiro toque libera o microfone; se já estiver em telemetria, toque alterna
     document.addEventListener("click", () => {
+      iniciarSensores();
       if (!micAtivo) {
         iniciarMicrofone();
       } else if (emTelemetria) {
