@@ -1,0 +1,5 @@
+Para iniciar:
+python servidor_orion.py
+
+Para hospedar:
+cloudflared tunnel --url http://localhost:8000

@@ -22,6 +22,37 @@
       cursor: pointer;
     }
 
+    #orion-status-dot {
+      position: fixed;
+      top: 14px;
+      left: 50%;
+      transform: translateX(-50%);
+      width: 16px;
+      height: 16px;
+      border-radius: 50%;
+      z-index: 20;
+      background: #26619c;
+      box-shadow: 0 0 10px rgba(38, 97, 156, 0.65);
+      transition: background-color 0.2s ease, box-shadow 0.2s ease, transform 0.2s ease;
+      pointer-events: none;
+    }
+
+    #orion-status-dot[data-estado="ouvindo"] {
+      background: #0b1d45;
+      box-shadow: 0 0 8px rgba(11, 29, 69, 0.85);
+    }
+
+    #orion-status-dot[data-estado="neutro"] {
+      background: #26619c;
+      box-shadow: 0 0 10px rgba(38, 97, 156, 0.75);
+    }
+
+    #orion-status-dot[data-estado="falando"] {
+      background: #4dd0e1;
+      box-shadow: 0 0 14px rgba(77, 208, 225, 0.9);
+      transform: translateX(-50%) scale(1.12);
+    }
+
     #orion-anim {
       width: 100vw;
       height: 100vh;
@@ -37,6 +68,7 @@
   </style>
 </head>
 <body>
+  <div id="orion-status-dot" data-estado="neutro" aria-label="Status do Orion"></div>
   <img id="orion-anim" src="/assets/Idle.gif" alt="Spider Orion" />
   <video id="orion-video" autoplay playsinline muted></video>
   <canvas id="orion-canvas"></canvas>
@@ -46,9 +78,25 @@
       const log = (...args) => console.log("[ORION]", ...args);
       const warn = (...args) => console.warn("[ORION]", ...args);
 
+      const statusDot = document.getElementById("orion-status-dot");
       const animImg = document.getElementById("orion-anim");
       const video = document.getElementById("orion-video");
       const canvas = document.getElementById("orion-canvas");
+
+      let cameraPronta = false;
+      let ocupada = false;
+      let ouvindo = false;
+      let falando = false;
+
+      function atualizarEstadoVisual() {
+        let estado = "neutro";
+        if (falando) {
+          estado = "falando";
+        } else if (ouvindo && !ocupada) {
+          estado = "ouvindo";
+        }
+        statusDot.dataset.estado = estado;
+      }
 
       animImg.addEventListener("error", () => {
         if (!animImg.dataset.fallbackTried) {
@@ -57,10 +105,6 @@
           log("Fallback de animação carregado: /assets/idle.gif");
         }
       }, { once: false });
-
-      let cameraPronta = false;
-      let ocupada = false;
-      let ouvindo = false;
 
       async function iniciarCamera() {
         if (cameraPronta) return;
@@ -95,7 +139,36 @@
         return foto;
       }
 
-      function falarResposta(texto) {
+      function tocarAudioUrlOuBase64(audioSrc) {
+        return new Promise((resolve) => {
+          const audio = new Audio(audioSrc);
+          audio.onplay = () => {
+            falando = true;
+            atualizarEstadoVisual();
+            log("Tocando áudio fixo do Orion...");
+          };
+          audio.onended = () => {
+            falando = false;
+            atualizarEstadoVisual();
+            log("Áudio concluído.");
+            resolve();
+          };
+          audio.onerror = (err) => {
+            falando = false;
+            atualizarEstadoVisual();
+            warn("Erro ao tocar áudio do servidor:", err);
+            resolve();
+          };
+          audio.play().catch((err) => {
+            falando = false;
+            atualizarEstadoVisual();
+            warn("Falha ao iniciar playback de áudio:", err);
+            resolve();
+          });
+        });
+      }
+
+      function falarComSpeechSynthesis(texto) {
         return new Promise((resolve) => {
           if (!texto || !("speechSynthesis" in window)) {
             warn("speechSynthesis indisponível ou texto vazio.");
@@ -107,17 +180,33 @@
           fala.lang = "pt-BR";
           fala.rate = 0.98;
           fala.pitch = 0.9;
-          fala.onstart = () => log("Falando resposta...");
+          fala.onstart = () => {
+            falando = true;
+            atualizarEstadoVisual();
+            log("Falando resposta (fallback local)...");
+          };
           fala.onend = () => {
+            falando = false;
+            atualizarEstadoVisual();
             log("Fala concluída.");
             resolve();
           };
           fala.onerror = (err) => {
+            falando = false;
+            atualizarEstadoVisual();
             warn("Erro no speechSynthesis:", err);
             resolve();
           };
           window.speechSynthesis.speak(fala);
         });
+      }
+
+      async function falarResposta(texto, audioData = null) {
+        if (audioData) {
+          await tocarAudioUrlOuBase64(audioData);
+          return;
+        }
+        await falarComSpeechSynthesis(texto);
       }
 
       const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
@@ -133,6 +222,7 @@
 
         rec.onstart = () => {
           ouvindo = true;
+          atualizarEstadoVisual();
           log("Escuta contínua ativa.");
         };
 
@@ -152,6 +242,7 @@
             if (/\b(orion|órion|orião|orian)\b/i.test(transcricao)) {
               log("Wake word detectada! Disparando /api/chat...");
               ocupada = true;
+              atualizarEstadoVisual();
               try {
                 rec.stop();
               } catch (_) {}
@@ -172,7 +263,8 @@
                 const data = await resp.json();
                 log("Resposta /api/chat:", data);
                 if (data && data.ok && data.resposta) {
-                  await falarResposta(data.resposta);
+                  const audioDoServidor = data.audio_base64 || data.audio_url || null;
+                  await falarResposta(data.resposta, audioDoServidor);
                 } else if (data && data.erro) {
                   warn("Erro retornado pelo servidor:", data.erro);
                 }
@@ -181,6 +273,7 @@
               }
 
               ocupada = false;
+              atualizarEstadoVisual();
               agendarEscuta(250);
               break;
             }
@@ -189,12 +282,14 @@
 
         rec.onerror = (event) => {
           ouvindo = false;
+          atualizarEstadoVisual();
           warn("Erro no reconhecimento de voz:", event && event.error ? event.error : event);
           if (!ocupada) agendarEscuta(800);
         };
 
         rec.onend = () => {
           ouvindo = false;
+          atualizarEstadoVisual();
           log("Escuta encerrada; reagendando...");
           if (!ocupada) agendarEscuta(300);
         };
@@ -221,6 +316,7 @@
       });
 
       window.addEventListener("load", async () => {
+        atualizarEstadoVisual();
         log("Página carregada; iniciando câmera e escuta.");
         await iniciarCamera();
         agendarEscuta(200);
