@@ -43,6 +43,9 @@
 
   <script>
     (() => {
+      const log = (...args) => console.log("[ORION]", ...args);
+      const warn = (...args) => console.warn("[ORION]", ...args);
+
       const animImg = document.getElementById("orion-anim");
       const video = document.getElementById("orion-video");
       const canvas = document.getElementById("orion-canvas");
@@ -51,6 +54,7 @@
         if (!animImg.dataset.fallbackTried) {
           animImg.dataset.fallbackTried = "1";
           animImg.src = "/assets/idle.gif";
+          log("Fallback de animação carregado: /assets/idle.gif");
         }
       }, { once: false });
 
@@ -59,7 +63,9 @@
       let ouvindo = false;
 
       async function iniciarCamera() {
-        if (cameraPronta || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        if (cameraPronta) return;
+        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+          warn("mediaDevices/getUserMedia indisponível neste navegador/contexto.");
           return;
         }
         try {
@@ -69,23 +75,30 @@
           });
           video.srcObject = stream;
           cameraPronta = true;
-        } catch (_) {}
+          log("Câmera iniciada com sucesso.");
+        } catch (err) {
+          warn("Falha ao iniciar câmera:", err);
+        }
       }
 
       function capturarFotoBase64() {
         if (!cameraPronta || !video.videoWidth || !video.videoHeight) {
+          warn("Câmera sem dimensões prontas na captura; enviando sem foto.");
           return null;
         }
         canvas.width = video.videoWidth;
         canvas.height = video.videoHeight;
         const ctx = canvas.getContext("2d");
         ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-        return canvas.toDataURL("image/jpeg", 0.82);
+        const foto = canvas.toDataURL("image/jpeg", 0.82);
+        log("Foto capturada:", Math.round(foto.length / 1024), "KB");
+        return foto;
       }
 
       function falarResposta(texto) {
         return new Promise((resolve) => {
           if (!texto || !("speechSynthesis" in window)) {
+            warn("speechSynthesis indisponível ou texto vazio.");
             resolve();
             return;
           }
@@ -94,8 +107,15 @@
           fala.lang = "pt-BR";
           fala.rate = 0.98;
           fala.pitch = 0.9;
-          fala.onend = () => resolve();
-          fala.onerror = () => resolve();
+          fala.onstart = () => log("Falando resposta...");
+          fala.onend = () => {
+            log("Fala concluída.");
+            resolve();
+          };
+          fala.onerror = (err) => {
+            warn("Erro no speechSynthesis:", err);
+            resolve();
+          };
           window.speechSynthesis.speak(fala);
         });
       }
@@ -103,21 +123,34 @@
       const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
       let rec = null;
 
-      if (SpeechRec) {
+      if (!SpeechRec) {
+        warn("SpeechRecognition não suportado neste navegador.");
+      } else {
         rec = new SpeechRec();
         rec.lang = "pt-BR";
         rec.continuous = true;
         rec.interimResults = false;
 
+        rec.onstart = () => {
+          ouvindo = true;
+          log("Escuta contínua ativa.");
+        };
+
         rec.onresult = async (event) => {
-          if (ocupada) return;
+          if (ocupada) {
+            log("Ignorado (Orion ocupado no momento).");
+            return;
+          }
           for (let i = event.resultIndex; i < event.results.length; i++) {
             const res = event.results[i];
             if (!res.isFinal) continue;
             const transcricao = (res[0].transcript || "").trim();
             if (!transcricao) continue;
 
-            if (/\borion\b/i.test(transcricao)) {
+            log("Transcrição final:", transcricao);
+
+            if (/\b(orion|órion|orião|orian)\b/i.test(transcricao)) {
+              log("Wake word detectada! Disparando /api/chat...");
               ocupada = true;
               try {
                 rec.stop();
@@ -137,10 +170,15 @@
                   })
                 });
                 const data = await resp.json();
+                log("Resposta /api/chat:", data);
                 if (data && data.ok && data.resposta) {
                   await falarResposta(data.resposta);
+                } else if (data && data.erro) {
+                  warn("Erro retornado pelo servidor:", data.erro);
                 }
-              } catch (_) {}
+              } catch (err) {
+                warn("Falha na requisição /api/chat:", err);
+              }
 
               ocupada = false;
               agendarEscuta(250);
@@ -149,13 +187,15 @@
           }
         };
 
-        rec.onerror = () => {
+        rec.onerror = (event) => {
           ouvindo = false;
+          warn("Erro no reconhecimento de voz:", event && event.error ? event.error : event);
           if (!ocupada) agendarEscuta(800);
         };
 
         rec.onend = () => {
           ouvindo = false;
+          log("Escuta encerrada; reagendando...");
           if (!ocupada) agendarEscuta(300);
         };
       }
@@ -168,17 +208,20 @@
           if (ocupada || ouvindo) return;
           try {
             rec.start();
-            ouvindo = true;
-          } catch (_) {}
+          } catch (err) {
+            warn("Não foi possível iniciar rec.start():", err);
+          }
         }, atrasoMs);
       }
 
       document.body.addEventListener("click", async () => {
+        log("Clique na tela detectado; ativando câmera e escuta.");
         await iniciarCamera();
         agendarEscuta(100);
       });
 
       window.addEventListener("load", async () => {
+        log("Página carregada; iniciando câmera e escuta.");
         await iniciarCamera();
         agendarEscuta(200);
       });

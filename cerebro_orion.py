@@ -1,9 +1,12 @@
 import base64
+from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 import io
 import json
 from pathlib import Path
+import random
 import re
+from typing import Optional
 
 from google import genai
 from google.genai import types
@@ -27,6 +30,73 @@ from drive_orion import (
 FOTOS_LOCAIS_DIR = BASE_DIR / "orion_memory" / "rostos"
 DIAS_TROCA_FOTO = 7
 
+MIN_OCIOSO_SEG = 20
+MAX_OCIOSO_SEG = 40
+
+
+@dataclass(frozen=True)
+class DefinicaoAcao:
+    nome: str
+    descricao: str
+    comando_esp: Optional[str] = None
+    animacao_grafica: Optional[str] = None
+
+
+# Catálogo central de ações (motor / gráfico / combinado)
+CATALOGO_ACOES: dict[str, DefinicaoAcao] = {
+    "rebolada": DefinicaoAcao(
+        nome="rebolada",
+        descricao="Faz uma rebolada curta e animada com olhar feliz.",
+        comando_esp="WIGGLE",
+        animacao_grafica="feliz",
+    ),
+    "deitar": DefinicaoAcao(
+        nome="deitar",
+        descricao="Deita na posição atual de forma calma mantendo expressão idle.",
+        comando_esp="LIE_DOWN",
+        animacao_grafica="idle",
+    ),
+    "andar_ate_obstaculo_cm": DefinicaoAcao(
+        nome="andar_ate_obstaculo_cm",
+        descricao="Avança até detectar obstáculo na distância configurada em centímetros.",
+        comando_esp="MOVE_TO_OBSTACLE",
+        animacao_grafica="idle",
+    ),
+    "acenar": DefinicaoAcao(
+        nome="acenar",
+        descricao="Faz um aceno curto com olhar atento.",
+        comando_esp="WAVE",
+        animacao_grafica="atento",
+    ),
+    "olhar_feliz": DefinicaoAcao(
+        nome="olhar_feliz",
+        descricao="Muda apenas a expressão gráfica para um olhar feliz.",
+        comando_esp=None,
+        animacao_grafica="feliz",
+    ),
+    "olhar_curioso": DefinicaoAcao(
+        nome="olhar_curioso",
+        descricao="Muda apenas a expressão gráfica para um olhar curioso.",
+        comando_esp=None,
+        animacao_grafica="curioso",
+    ),
+}
+
+
+def instrucoes_acoes_para_prompt() -> str:
+    linhas = [
+        f"- {acao.nome}: {acao.descricao}"
+        for acao in CATALOGO_ACOES.values()
+    ]
+    return (
+        "Você pode incluir NO MÁXIMO UMA ação por resposta, escrita entre parênteses, "
+        "usando exatamente um dos nomes da lista abaixo (ex.: (rebolada)):\n"
+        + "\n".join(linhas)
+        + "\nDurante conversa ativa, prefira ficar parado ou usar ações leves. "
+        "Tudo que for para falar em voz alta deve ficar fora dos parênteses."
+    )
+
+
 SISTEMA_ORION = (
     "Você é o Spider Orion: um autômato aranha companheiro e assistente expressivo "
     "e caloroso. Responda em português natural, fluido e feito para ser ouvido em voz alta. "
@@ -34,9 +104,8 @@ SISTEMA_ORION = (
     "códigos, 'memória JSON', 'banco de dados' ou termos técnicos de identificação. "
     "Mesmo quando não souber o nome real da pessoa, aja como se a reconhecesse naturalmente "
     "pelo convívio ou pela conversa (por exemplo: 'Oi! Lembra de mim?' / 'Oi! Sim, "
-    "lembrei de você! Te conheci faz algumas semanas, não é?'). "
-    "Se fizer algum gesto ou movimento, descreva de forma leve e natural entre parênteses, "
-    "como '(acena enquanto fala)'."
+    "lembrei de você! Te conheci faz algumas semanas, não é?').\n\n"
+    + instrucoes_acoes_para_prompt()
 )
 
 
@@ -75,11 +144,21 @@ class SpiderOrionCore:
         )
 
     def _gerar_novo_id(self) -> str:
-        while True:
-            candidato = f"pessoa_{self.memoria['proximo_id']}"
-            self.memoria["proximo_id"] += 1
-            if candidato not in self.memoria["pessoas"]:
-                return candidato
+        maior_indice = -1
+
+        for arquivo in FOTOS_LOCAIS_DIR.glob("pessoa_*.*"):
+            match = re.match(r"^pessoa_(\d+)$", arquivo.stem, flags=re.IGNORECASE)
+            if match:
+                maior_indice = max(maior_indice, int(match.group(1)))
+
+        for pessoa_id in self.memoria.get("pessoas", {}):
+            match = re.match(r"^pessoa_(\d+)$", str(pessoa_id), flags=re.IGNORECASE)
+            if match:
+                maior_indice = max(maior_indice, int(match.group(1)))
+
+        proximo_indice = max(maior_indice + 1, 0)
+        self.memoria["proximo_id"] = proximo_indice + 1
+        return f"pessoa_{proximo_indice}"
 
     def _decodificar_imagem(self, foto_base64: str | None) -> tuple[bytes | None, str]:
         if not foto_base64:
@@ -222,6 +301,53 @@ class SpiderOrionCore:
         limpo = re.sub(r"[ \t]{2,}", " ", limpo)
         return limpo.strip()
 
+    def _separar_fala_e_acao(self, texto_resposta: str) -> dict:
+        texto = texto_resposta or ""
+        acao_escolhida: Optional[DefinicaoAcao] = None
+
+        for match in re.finditer(r"\(([^)]+)\)", texto):
+            candidato = match.group(1).strip().lower()
+            normalizada = re.sub(
+                r"^(acao|ação|motor|grafico|gráfico)\s*:\s*",
+                "",
+                candidato,
+            ).strip()
+            if normalizada in CATALOGO_ACOES:
+                acao_escolhida = CATALOGO_ACOES[normalizada]
+                break
+
+        fala_limpa = re.sub(r"\([^)]*\)", " ", texto)
+        fala_limpa = re.sub(r"\s{2,}", " ", fala_limpa).strip()
+        fala_limpa = self._limpar_ids_da_fala(fala_limpa)
+
+        return {
+            "fala": fala_limpa or "Oi! Tô aqui com você!",
+            "acao": acao_escolhida.nome if acao_escolhida else None,
+            "comando_esp": acao_escolhida.comando_esp if acao_escolhida else None,
+            "animacao_grafica": (
+                acao_escolhida.animacao_grafica
+                if (acao_escolhida and acao_escolhida.animacao_grafica)
+                else "idle"
+            ),
+        }
+
+    def gerar_acao_ociosa(self) -> dict:
+        if not CATALOGO_ACOES:
+            return {
+                "acao": None,
+                "comando_esp": None,
+                "animacao_grafica": "idle",
+                "proximo_intervalo_seg": random.randint(MIN_OCIOSO_SEG, MAX_OCIOSO_SEG),
+            }
+
+        acao = random.choice(list(CATALOGO_ACOES.values()))
+        return {
+            "acao": acao.nome,
+            "comando_esp": acao.comando_esp,
+            "animacao_grafica": acao.animacao_grafica or "idle",
+            "proximo_intervalo_seg": random.randint(MIN_OCIOSO_SEG, MAX_OCIOSO_SEG),
+        }
+
     def processar_entrada(
         self,
         mensagem: str,
@@ -316,7 +442,8 @@ class SpiderOrionCore:
             config={"system_instruction": SISTEMA_ORION},
         )
         resposta_bruta = (response.text or "").strip() or "Oi! Tô aqui com você!"
-        resposta = self._limpar_ids_da_fala(resposta_bruta)
+        pacote_fala = self._separar_fala_e_acao(resposta_bruta)
+        resposta = pacote_fala["fala"]
 
         self.memoria["historico"].append({"role": "model", "text": resposta})
         self.memoria["historico"] = self.memoria["historico"][-12:]
@@ -327,4 +454,7 @@ class SpiderOrionCore:
             "conhecida": conhecida,
             "pessoa": perfil,
             "resposta": resposta,
+            "acao": pacote_fala["acao"],
+            "comando_esp": pacote_fala["comando_esp"],
+            "animacao_grafica": pacote_fala["animacao_grafica"],
         }
